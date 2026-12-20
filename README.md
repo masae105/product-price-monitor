@@ -1,5 +1,7 @@
 # 商品検索・価格監視ツール
 
+![CI](https://github.com/masae105/product-price-monitor/actions/workflows/ci.yml/badge.svg)
+
 ## 概要
 
 FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです。
@@ -11,30 +13,21 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 
 ## 主な機能
 
-- 商品キーワード検索
-- 複数キーワード検索
-- 検索履歴の保存・表示
-- 検索履歴からの再検索
-- 検索履歴の削除
-- 監視キーワードの登録
-- 監視キーワードの有効/無効切替
-- 監視処理の手動実行
-- 新商品の検出
-- 値下げ商品の検出
-- 最低値下げ額の設定
-- 最低値下げ率の設定
-- 変化なし通知の設定
-- Slack通知
-- 商品価格履歴の保存
-- 商品別価格推移グラフ（Chart.js）
-- ログイン認証
-- トップページの監視ダッシュボード
-- 監視実行履歴の保存・表示
-- Cloud Runでの運用
-- Cloud SQL（PostgreSQL）との接続
-- Cloud Schedulerによる定期監視
+- 商品キーワード検索・複数キーワード検索
+- 複数キーワード検索時の重複商品コードの自動除去
+- 検索履歴の保存・表示・再検索・削除
+- 監視キーワードの登録・有効/無効切替・手動実行
+- 新商品・値下げ商品の検出
+- ゼロ除算ガード、一時的なAPIエラー時の指数バックオフ再試行
+- 最低値下げ額・最低値下げ率・変化なし通知の設定
+- Slack通知（新商品・値下げ商品を各最大10件までに制限して通知）
+- 商品価格履歴の保存・商品別価格推移グラフ（Chart.js）
+- ログイン認証（Werkzeugパスワードハッシュ + Flaskセッション）
+- トップページの監視ダッシュボード・監視実行履歴の表示
+- Cloud Run、Cloud SQL（PostgreSQL）、Cloud Schedulerによる定期監視
 - OIDC認証による監視APIの保護
 - Cloud Loggingによる監視ログ・エラーログ確認
+- GitHub Actions + RuffによるCI（静的解析・PostgreSQLコンテナ上の自動テスト）
 
 ## ログイン
 
@@ -87,6 +80,8 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 
 最低値下げ額と最低値下げ率がどちらも0より大きい場合は、値下げ額と値下げ率の両方の条件を満たした商品だけが通知対象になります。どちらか一方の閾値が0以下の場合、その閾値の条件は無効です。
 
+不正な文字列や負の値が送信された場合でも、アプリ側でバリデーションを行い `0` に丸めることでエラー（500）を防止しています。
+
 値下げ率は次の式で計算します。
 
 ```text
@@ -100,24 +95,21 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 ## 技術構成
 
 - Python 3.13
-- Flask
-- Gunicorn
-- PostgreSQL
-- psycopg (`psycopg[binary]`)
-- pandas
-- openpyxl
-- requests
-- python-dotenv
-- google-auth
-- Slack Webhook
-- 楽天市場API
-- Google Cloud Run
-- Cloud SQL for PostgreSQL
-- Cloud Scheduler
-- Cloud Logging
-- Secret Manager
+- Flask / Gunicorn
+- PostgreSQL / psycopg (`psycopg[binary]`)
+- pandas / openpyxl / requests / python-dotenv / google-auth
+- Slack Webhook / 楽天市場API
+- Google Cloud Run / Cloud SQL for PostgreSQL / Cloud Scheduler / Cloud Logging / Secret Manager
+- GitHub Actions / Ruff / unittest
 
-依存パッケージは [requirements.txt](requirements.txt) で管理しています。
+依存パッケージは [requirements.txt](requirements.txt)、Ruffの設定は [pyproject.toml](pyproject.toml)、CIワークフローは [.github/workflows/ci.yml](.github/workflows/ci.yml) で管理しています。
+
+## 品質管理・CI
+
+- GitHub Actions + RuffによるCIを導入し、`main` ブランチへのpush / Pull Requestごとに静的解析（`ruff check .`）と単体テスト（全27件）を自動実行します。
+- GitHub Actions上に使い捨てのPostgreSQL 16サービスコンテナを起動します。スキーマとマイグレーションを適用してから単体テストを実行するため、ローカル環境に依存せずDB連携テストまで検証できます。
+- 楽天市場APIは429 / 5xx・通信エラー時に指数バックオフで再試行し、JSONレスポンスと各商品項目の型を検証します。
+- DB接続は `with` 文に統一し、例外時の接続リークを防ぎ、トランザクションのロールバックを安全に行います。
 
 ## データベース
 
@@ -201,24 +193,28 @@ OIDCトークンを検証
   ↓
 有効な監視キーワードを取得
   ↓
-楽天市場APIで商品を検索
+楽天市場APIで商品を検索（リトライ・重複除去）
   ↓
 Cloud SQLの価格履歴と比較
   ↓
-新商品・値下げ商品を判定
+新商品・値下げ商品を判定（ゼロ除算ガードあり）
   ↓
 通知条件を適用してSlackへ通知
   ↓
 monitor_runsへ実行結果を保存
 ```
 
-`/api/monitor/run` はWebセッション認証を適用せず、OIDCトークンを検証します。検証に失敗した場合は監視処理を実行せずHTTP 401を返します。
+`/api/monitor/run` はWebセッション認証を適用せず、OIDCトークンを検証します。`SCHEDULER_SERVICE_ACCOUNT` が未設定の場合やトークン検証に失敗した場合は監視処理を実行せずHTTP 401を返します。
 
 監視画面からの手動実行は、Web画面側の処理から同じ監視ロジックを利用します。
 
 ## プロジェクト構成
 
 ```text
+.github/
+  workflows/
+    ci.yml
+pyproject.toml
 app.py
 bot.py
 rakuten.py
@@ -228,10 +224,14 @@ config.py
 filter.py
 excel.py
 schema.sql
-migrations/001_create_users.sql
+migrations/
+  001_create_users.sql
 Dockerfile
 requirements.txt
 rakuten_test.py
+test_app.py
+test_rakuten_bot.py
+test_slack.py
 test_price_down.py
 test_notification_settings.py
 templates/
@@ -244,41 +244,38 @@ templates/
 
 主要ファイル:
 
-- `app.py`: Flaskアプリ、Web画面、検索履歴、監視キーワード、通知設定、監視実行履歴、監視API、OIDCトークン検証
-- `bot.py`: 楽天検索結果の整形、価格履歴との比較、新商品・値下げ判定、通知処理
-- `rakuten.py`: 楽天市場APIの呼び出しと商品データのDataFrame化
+- `app.py`: Flaskアプリ、Web画面、検索履歴、監視キーワード、通知設定のバリデーション、監視実行履歴、監視API、OIDCトークン検証
+- `bot.py`: 楽天検索結果の整形、ASIN重複除去、価格履歴との比較、新商品・値下げ判定、通知処理、処理時間ログ
+- `rakuten.py`: 楽天市場APIの呼び出し（429 / 5xx / 通信エラーの指数バックオフ再試行・JSON型検証）とDataFrame化
 - `product_history.py`: PostgreSQL接続、最新価格取得、価格履歴保存
 - `filter.py`: 検索結果のフィルタリング
 - `excel.py`: 検索結果のExcel保存
 - `slack.py`: Slack Webhookによる通知送信と通知メッセージ作成
 - `config.py`: 除外ワード、出力ファイル名、Slack Webhook URLの読み込み
+- `rakuten_test.py`: 楽天APIの接続確認用スクリプト
+- `pyproject.toml`: Ruffの設定
+- `.github/workflows/ci.yml`: GitHub ActionsのCIワークフロー
 - `schema.sql`: 基本の5テーブルと通知設定初期データの作成
 - `migrations/001_create_users.sql`: ログイン認証用 `users` テーブルの作成
 - `Dockerfile`: Cloud Run向けコンテナイメージの定義。Gunicornで `app:app` を起動
-- `rakuten_test.py`: 楽天APIの接続確認用スクリプト
 - `templates/`: ログイン、検索、監視、価格履歴などのHTMLテンプレート
-- `test_price_down.py`: 新商品と値下げ商品の価格履歴判定をテスト
-- `test_notification_settings.py`: 最低値下げ額・最低値下げ率の通知対象判定をテスト
 
-## テスト
+## テスト・Lint
 
-標準ライブラリの `unittest` を使用します。
+標準ライブラリの `unittest` とRuffを使用します。
 
 ```bash
+ruff check .
 python -m unittest discover -v
 ```
 
-現在のテスト内容:
+`python -m unittest discover -v` では全27件のテストを実行します。
 
-- `test_price_down.py`
-  - 前回価格より現在価格が安い商品の検出
-  - 価格履歴がない新商品の検出
-  - `get_latest_price()` と `save_product_history()` の呼び出し内容
-- `test_notification_settings.py`
-  - 最低値下げ額300円・最低値下げ率5%で通知対象になるケース
-  - 最低値下げ額1000円・最低値下げ率5%で通知対象外になるケース
-  - 最低値下げ額300円・最低値下げ率20%で通知対象外になるケース
-  - 最低値下げ額0円・最低値下げ率0%で通知対象になるケース
+- `test_app.py`: Scheduler OIDCトークン検証（401 / 200）、通知設定の入力バリデーション、Cloud SQL接続設定、確認用ルートの削除
+- `test_rakuten_bot.py`: API一時エラー時の再試行・JSON検証、ASIN重複除去、ゼロ除算ガード、空データ処理、Excel出力の切替
+- `test_slack.py`: Slack通知メッセージ整形（連番・セクション別件数上限）と送信処理（HTTPエラー、タイムアウト、未設定時）の検証
+- `test_price_down.py`: 前回価格より現在価格が安い商品の検出、価格履歴がない新商品の検出、履歴関数の呼び出し内容
+- `test_notification_settings.py`: 最低値下げ額300円・最低値下げ率5%で通知対象になるケース、各閾値を上げたときに通知対象外になるケース、両閾値0で通知対象になるケース
 
 ## ローカル起動
 
@@ -311,6 +308,8 @@ gunicorn --bind :8080 --workers 1 --threads 8 --timeout 0 app:app
 - `RAKUTEN_APPLICATION_ID`
 - `RAKUTEN_ACCESS_KEY`
 - `SLACK_WEBHOOK_URL`
+- `SCHEDULER_SERVICE_ACCOUNT`: 監視APIのOIDCトークン検証に使用するサービスアカウントのメールアドレス
+- `CLOUD_SQL_CONNECTION_NAME`: Cloud RunでCloud SQL Unixソケット接続を使う場合のみ設定
 
 データベースを新規作成する場合は、対象のPostgreSQLデータベースに接続してから次のSQLを実行します。
 
@@ -338,6 +337,8 @@ Cloud SQL（PostgreSQL）
 定期監視ではCloud SchedulerがCloud Runの監視APIを呼び出します。
 楽天APIの認証情報、DB接続情報、Slack Webhook URLなどの機密情報はSecret Managerで管理し、Cloud Runの環境変数として渡します。
 
+`K_SERVICE` と `CLOUD_SQL_CONNECTION_NAME` の両方が設定されている場合は、`/cloudsql/<CLOUD_SQL_CONNECTION_NAME>` のUnixソケット経由でCloud SQLへ接続します。どちらかが設定されていない場合は `DB_HOST` を使用します。
+
 デプロイには [Dockerfile](Dockerfile) を使用します。現在確認されているデプロイコマンドは次のとおりです。
 
 ```bash
@@ -348,9 +349,9 @@ gcloud run deploy rakuten-search-tool --source . --region asia-northeast1
 
 Cloud Runで使用するDB接続情報、楽天API認証情報、Slack Webhook URLなどの秘密情報は、ソースコードやREADMEに直接記載しません。ローカルでは `.env` を利用できますが、秘密情報をGitHubへコミットしないでください。
 
-Cloud Run環境では `K_SERVICE` を判定してCloud SQL Unixソケットへ接続します。Cloud SQL接続に必要な設定は、Cloud RunとCloud SQLの環境に合わせて行ってください。
+通常のWeb画面はログイン必須です。定期監視用の `/api/monitor/run` はFlaskセッション認証の対象外とし、OIDCトークンを検証してCloud Schedulerからの認証済みリクエストのみ監視処理を実行します。トークンのメールアドレスは `SCHEDULER_SERVICE_ACCOUNT` と照合されます。
 
-通常のWeb画面はログイン必須です。定期監視用の `/api/monitor/run` はFlaskセッション認証の対象外とし、OIDCトークンを検証してCloud Schedulerからの認証済みリクエストのみ監視処理を実行します。
+監視開始・完了や検索エラーなどのアプリログは `logging` / `app.logger` で出力し、Cloud Loggingで監視状況や例外のスタックトレースを確認できます。
 
 ## Cloud Scheduler
 
@@ -366,13 +367,12 @@ Cloud Run環境では `K_SERVICE` を判定してCloud SQL Unixソケットへ�
 - 実行用サービスアカウント: Cloud Scheduler専用サービスアカウント
 
 Cloud SchedulerからのリクエストにはOIDCトークンを付与します。
-Flask側ではトークンを検証し、想定したCloud Scheduler専用サービスアカウントからのリクエストであることを確認します。
+Flask側ではトークンを検証し、`SCHEDULER_SERVICE_ACCOUNT` に設定されたCloud Scheduler専用サービスアカウントからのリクエストであることを確認します。
 
 認証に失敗した場合はHTTP 401を返し、監視処理は実行しません。
 
 `/api/monitor/run` は認証成功後、有効な監視キーワードを取得し、通知設定を適用した監視検索を実行します。
-
-Cloud Schedulerからの実行ではHTTP 200、OIDCトークンなしで直接POSTした場合は `unauthorized` となることを確認しています。
+Cloud Schedulerからの正常な実行ではHTTP 200、OIDCトークンなしの直接リクエストではHTTP 401を返します。
 
 ## ログ
 
@@ -388,6 +388,8 @@ Slack通知: 送信
 監視完了
 ```
 
+アプリの監視ログ・検索エラーは `logging` / `app.logger` で出力されます。例外時はスタックトレースも記録されます。
+
 `新商品` と `値下げ` は、通知設定と最低値下げ額・最低値下げ率を適用した後の実際の通知対象件数です。
 
 Slack通知の状態は次の3種類です。
@@ -396,19 +398,14 @@ Slack通知の状態は次の3種類です。
 - `Slack通知: 送信`: Slack送信に成功した
 - `Slack通知: 失敗`: Slack送信を呼び出したが、成功しなかった
 
-エラー時は次のようなログが出力されます。
-
-```text
-監視エラー: 403 Client Error: CLIENT_IP_NOT_ALLOWED
-```
-
-監視入口では、短いエラー概要と `app.logger.exception()` によるスタックトレースが記録されます。SlackのHTTPエラーでは、レスポンス本文ではなくHTTPステータスが記録されます。
+エラー時は、例えば `監視エラー: 403 Client Error: CLIENT_IP_NOT_ALLOWED` のような概要が記録されます。監視入口では `app.logger.exception()` によるスタックトレースも出力します。SlackのHTTPエラーではレスポンス本文ではなくHTTPステータスを記録します。
 
 ## 注意事項
 
 - APIキー、楽天Access Key、DBパスワード、Slack Webhook URLなどの秘密情報をREADMEやソースコードへ記載しないでください。
 - ローカルの秘密情報には `.env` を使用し、GitHubへコミットしないでください。
 - Cloud RunではSecret Managerを利用して秘密情報を環境変数へ渡してください。
+- Cloud Run本番環境では `SCHEDULER_SERVICE_ACCOUNT` と `CLOUD_SQL_CONNECTION_NAME` を適切に設定してください。
 - Cloud Schedulerから監視APIを実行する場合は、OIDC認証と専用サービスアカウントを設定してください。
 - `/api/monitor/run` はOIDCトークンを検証し、未認証のリクエストでは監視処理を実行しません。
 - `schema.sql` 実行時には、接続先データベースと実行権限を確認してください。
