@@ -96,6 +96,89 @@
             margin-bottom: 24px;
         }
 
+        .chart-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .period-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .period-button {
+            min-width: 76px;
+            padding: 8px 14px;
+            color: #334155;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 999px;
+            font: inherit;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .period-button:hover {
+            background: #eff6ff;
+            border-color: #93c5fd;
+        }
+
+        .period-button[aria-pressed="true"] {
+            color: #ffffff;
+            background: #46749a;
+            border-color: #46749a;
+        }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin: 0 0 20px;
+        }
+
+        .summary-card {
+            min-width: 0;
+            padding: 14px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+
+        .summary-label {
+            display: block;
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .summary-value {
+            display: block;
+            margin-top: 4px;
+            color: #0f172a;
+            font-size: 20px;
+            font-variant-numeric: tabular-nums;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+        }
+
+        .chart-empty-state {
+            margin: 0 0 16px;
+            padding: 18px;
+            color: #475569;
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 6px;
+            text-align: center;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
         table {
             width: 100%;
             border-collapse: collapse;
@@ -201,6 +284,23 @@
                 font-size: 24px;
             }
 
+            .chart-container {
+                height: 280px;
+            }
+
+            .summary-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+            }
+
+            .summary-card {
+                padding: 12px;
+            }
+
+            .summary-value {
+                font-size: 18px;
+            }
+
             th,
             td {
                 padding: 9px 8px;
@@ -223,24 +323,101 @@
     <main class="card">
         <h1>価格履歴</h1>
 
-        {% if history %}
-            {% if detail %}
-                <h2>価格推移</h2>
-                <div class="chart-container">
-                    <canvas id="price-history-chart"></canvas>
+        {% if detail %}
+            <section aria-labelledby="price-chart-title">
+                <h2 id="price-chart-title">価格推移</h2>
+                <div class="chart-controls">
+                    <div class="period-controls" role="group" aria-label="表示期間">
+                        <button class="period-button" type="button" data-period="7" aria-pressed="false">7日</button>
+                        <button class="period-button" type="button" data-period="30" aria-pressed="false">30日</button>
+                        <button class="period-button" type="button" data-period="all" aria-pressed="true">全期間</button>
+                    </div>
                 </div>
-                <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-                <script>
-                    const graphLabels = {{ graph_labels | tojson }};
-                    const graphPrices = {{ graph_prices | tojson }};
 
-                    new Chart(document.getElementById("price-history-chart"), {
+                <div class="summary-grid" aria-label="選択期間のサマリー" aria-live="polite">
+                    <div class="summary-card">
+                        <span class="summary-label">最安値</span>
+                        <strong class="summary-value" id="summary-min">—</strong>
+                    </div>
+                    <div class="summary-card">
+                        <span class="summary-label">最高値</span>
+                        <strong class="summary-value" id="summary-max">—</strong>
+                    </div>
+                    <div class="summary-card">
+                        <span class="summary-label">平均値</span>
+                        <strong class="summary-value" id="summary-average">—</strong>
+                    </div>
+                    <div class="summary-card">
+                        <span class="summary-label">データ件数</span>
+                        <strong class="summary-value" id="summary-count">0</strong>
+                    </div>
+                </div>
+
+                <p
+                    class="chart-empty-state"
+                    id="chart-empty-state"
+                    role="status"
+                    {% if history %}hidden{% endif %}
+                >
+                    {% if history %}
+                        該当期間のデータがありません。
+                    {% else %}
+                        価格履歴データがありません。
+                    {% endif %}
+                </p>
+                <div class="chart-container" id="chart-container" {% if not history %}hidden{% endif %}>
+                    <canvas
+                        id="price-history-chart"
+                        role="img"
+                        aria-label="選択期間の価格推移グラフ"
+                    ></canvas>
+                </div>
+            </section>
+
+            <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+            <script>
+                const graphLabels = {{ graph_labels | tojson }};
+                const graphPrices = {{ graph_prices | tojson }};
+                const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+                function parseJstDate(label) {
+                    const match = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})$/.exec(label);
+                    if (!match) {
+                        return new Date(label);
+                    }
+
+                    const [, year, month, day, hour, minute] = match;
+                    return new Date(
+                        Date.UTC(
+                            Number(year),
+                            Number(month) - 1,
+                            Number(day),
+                            Number(hour),
+                            Number(minute),
+                        ) - JST_OFFSET_MS,
+                    );
+                }
+
+                const historyPoints = graphLabels
+                    .map((label, index) => ({
+                        label,
+                        price: Number(graphPrices[index]),
+                        date: parseJstDate(label),
+                    }))
+                    .filter((point) => (
+                        Number.isFinite(point.price)
+                        && Number.isFinite(point.date.getTime())
+                    ));
+
+                const chart = new Chart(
+                    document.getElementById("price-history-chart"),
+                    {
                         type: "line",
                         data: {
-                            labels: graphLabels,
+                            labels: [],
                             datasets: [{
                                 label: "価格",
-                                data: graphPrices,
+                                data: [],
                                 borderColor: "#2563eb",
                                 backgroundColor: "rgba(37, 99, 235, 0.12)",
                                 tension: 0.2,
@@ -249,6 +426,7 @@
                         },
                         options: {
                             responsive: true,
+                            maintainAspectRatio: false,
                             scales: {
                                 x: {
                                     title: {
@@ -278,9 +456,77 @@
                                 },
                             },
                         },
+                    },
+                );
+
+                function formatYen(value) {
+                    return Math.round(value).toLocaleString("ja-JP") + "円";
+                }
+
+                function updatePeriod(period) {
+                    let visiblePoints = historyPoints;
+                    if (period !== "all") {
+                        const cutoff = Date.now() - Number(period) * 24 * 60 * 60 * 1000;
+                        visiblePoints = historyPoints.filter(
+                            (point) => point.date.getTime() >= cutoff,
+                        );
+                    }
+
+                    const prices = visiblePoints.map((point) => point.price);
+                    const hasData = prices.length > 0;
+                    const emptyState = document.getElementById("chart-empty-state");
+                    const chartContainer = document.getElementById("chart-container");
+                    const minimum = hasData
+                        ? prices.reduce((current, price) => Math.min(current, price), Infinity)
+                        : null;
+                    const maximum = hasData
+                        ? prices.reduce((current, price) => Math.max(current, price), -Infinity)
+                        : null;
+
+                    document.getElementById("summary-min").textContent = (
+                        hasData ? formatYen(minimum) : "—"
+                    );
+                    document.getElementById("summary-max").textContent = (
+                        hasData ? formatYen(maximum) : "—"
+                    );
+                    document.getElementById("summary-average").textContent = (
+                        hasData
+                            ? formatYen(prices.reduce((sum, price) => sum + price, 0) / prices.length)
+                            : "—"
+                    );
+                    document.getElementById("summary-count").textContent = (
+                        prices.length.toLocaleString("ja-JP")
+                    );
+
+                    chartContainer.hidden = !hasData;
+                    emptyState.hidden = hasData;
+                    emptyState.textContent = historyPoints.length === 0
+                        ? "価格履歴データがありません。"
+                        : "該当期間のデータがありません。";
+
+                    chart.data.labels = visiblePoints.map((point) => point.label);
+                    chart.data.datasets[0].data = prices;
+                    chart.update();
+
+                    document.querySelectorAll(".period-button").forEach((button) => {
+                        button.setAttribute(
+                            "aria-pressed",
+                            String(button.dataset.period === period),
+                        );
                     });
-                </script>
-            {% endif %}
+                }
+
+                document.querySelectorAll(".period-button").forEach((button) => {
+                    button.addEventListener("click", () => {
+                        updatePeriod(button.dataset.period);
+                    });
+                });
+
+                updatePeriod("all");
+            </script>
+        {% endif %}
+
+        {% if history %}
             <table class="history-table">
                 <thead>
                     <tr>
@@ -311,7 +557,7 @@
                 {% endfor %}
                 </tbody>
             </table>
-        {% else %}
+        {% elif not detail %}
             <p>価格履歴はありません</p>
         {% endif %}
 
