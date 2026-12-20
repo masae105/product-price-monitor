@@ -1,16 +1,10 @@
-import os
 import math
-
-import psycopg
-
-from google.auth.transport import requests as google_requests
-from google.oauth2 import id_token
-
+import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import psycopg
 from dotenv import load_dotenv
-
 from flask import (
     Flask,
     jsonify,
@@ -20,6 +14,8 @@ from flask import (
     session,
     url_for,
 )
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
 from werkzeug.security import check_password_hash
 
 from bot import run_search_keywords

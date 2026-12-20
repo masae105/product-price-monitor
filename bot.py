@@ -4,7 +4,6 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from rakuten import search_rakuten
 from excel import save_excel
 from filter import filter_products
 from product_history import (
@@ -12,7 +11,8 @@ from product_history import (
     get_latest_price,
     save_product_history,
 )
-from slack import (send_slack, create_notification_message)
+from rakuten import search_rakuten
+from slack import create_notification_message, send_slack
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ def _check_price_history(df, keyword):
 
 
 def run_search(keyword):
-    start_time = datetime.now(ZoneInfo("Asia/Tokyo"))
+    datetime.now(ZoneInfo("Asia/Tokyo"))
 
     df, total_count = _search_and_prepare(keyword)
 
@@ -101,9 +101,9 @@ def run_search(keyword):
             new_df,
             price_down_items
         )
-        slack_success = send_slack(message)
+        send_slack(message)
 
-    end_time = datetime.now(ZoneInfo("Asia/Tokyo"))
+    datetime.now(ZoneInfo("Asia/Tokyo"))
 
     return df
 
