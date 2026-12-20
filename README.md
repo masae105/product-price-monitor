@@ -20,7 +20,7 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 - 新商品・値下げ商品の検出
 - ゼロ除算ガード、一時的なAPIエラー時の指数バックオフ再試行
 - 最低値下げ額・最低値下げ率・変化なし通知の設定
-- Slack通知（新商品・値下げ商品を各最大10件までに制限して通知）
+- Slack通知（Block Kit対応。フォールバック用テキストも保持し、新商品・値下げ商品を各最大10件までに制限して通知）
 - 商品価格履歴の保存・商品別価格推移グラフ（Chart.js）
 - ログイン認証（Werkzeugパスワードハッシュ + Flaskセッション）
 - トップページの監視ダッシュボード・監視実行履歴の表示
@@ -252,7 +252,7 @@ templates/
 - `product_history.py`: PostgreSQL接続、最新価格取得、価格履歴保存
 - `filter.py`: 検索結果のフィルタリング
 - `excel.py`: 検索結果のExcel保存
-- `slack.py`: Slack Webhookによる通知送信と通知メッセージ作成
+- `slack.py`: Slack WebhookへのBlock Kit通知（プレーンテキストのフォールバック付き）と通知メッセージ作成
 - `config.py`: 除外ワード、出力ファイル名、Slack Webhook URLの読み込み
 - `rakuten_test.py`: 楽天APIの接続確認用スクリプト
 - `pyproject.toml`: Ruffの設定
@@ -275,7 +275,7 @@ python -m unittest discover -v
 
 - `test_app.py`: Scheduler OIDCトークン検証（401 / 200）、通知設定の入力バリデーション、Cloud SQL接続設定、確認用ルートの削除
 - `test_rakuten_bot.py`: API一時エラー時の再試行・JSON検証、ASIN重複除去、ゼロ除算ガード、空データ処理、Excel出力の切替
-- `test_slack.py`: Slack通知メッセージ整形（連番・セクション別件数上限）と送信処理（HTTPエラー、タイムアウト、未設定時）の検証
+- `test_slack.py`: Slack通知ペイロード、Block Kit整形（特殊文字・価格差・セクション別件数上限）と送信処理の検証
 - `test_price_down.py`: 前回価格より現在価格が安い商品の検出、価格履歴がない新商品の検出、履歴関数の呼び出し内容
 - `test_notification_settings.py`: 最低値下げ額300円・最低値下げ率5%で通知対象になるケース、各閾値を上げたときに通知対象外になるケース、両閾値0で通知対象になるケース
 

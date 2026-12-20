@@ -12,7 +12,7 @@ from product_history import (
     save_product_history,
 )
 from rakuten import search_rakuten
-from slack import create_notification_message, send_slack
+from slack import create_notification_blocks, create_notification_message, send_slack
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,8 @@ def run_search(keyword):
             new_df,
             price_down_items
         )
-        send_slack(message)
+        blocks = create_notification_blocks(new_df, price_down_items)
+        send_slack(message, blocks=blocks)
 
     datetime.now(ZoneInfo("Asia/Tokyo"))
 
@@ -204,7 +205,8 @@ def run_search_keywords(
             new_df,
             price_down_items
         )
-        slack_success = send_slack(message)
+        blocks = create_notification_blocks(new_df, price_down_items)
+        slack_success = send_slack(message, blocks=blocks)
 
     if notification_settings is not None:
         if slack_success is None:
