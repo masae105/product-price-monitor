@@ -184,24 +184,26 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 
 Cloud SchedulerからCloud Runの `/api/monitor/run` へOIDCトークン付きのPOSTリクエストを送ると、次の処理が実行されます。
 
-```text
-Cloud Scheduler
-  ↓ OIDCトークン付きPOST /api/monitor/run
-Flask / Cloud Run
-  ↓
-OIDCトークンを検証
-  ↓
-有効な監視キーワードを取得
-  ↓
-楽天市場APIで商品を検索（リトライ・重複除去）
-  ↓
-Cloud SQLの価格履歴と比較
-  ↓
-新商品・値下げ商品を判定（ゼロ除算ガードあり）
-  ↓
-通知条件を適用してSlackへ通知
-  ↓
-monitor_runsへ実行結果を保存
+```mermaid
+flowchart TD
+    scheduler["Cloud Scheduler<br/>OIDCトークン付き POST /api/monitor/run"]
+    app["Flask / Cloud Run<br/>OIDCトークン検証"]
+    auth{"OIDC認証成功?"}
+    unauthorized["HTTP 401"]
+    keywords[("Cloud SQL for PostgreSQL<br/>有効な監視キーワード取得")]
+    rakuten["楽天市場API<br/>商品検索・リトライ・重複除去"]
+    history[("Cloud SQL for PostgreSQL<br/>価格履歴を取得・比較")]
+    slack["Slack Webhook<br/>新商品・値下げ商品を各最大10件まで通知"]
+    runs[("Cloud SQL for PostgreSQL<br/>monitor_runsへ実行結果を保存")]
+
+    scheduler --> app
+    app --> auth
+    auth -->|失敗| unauthorized
+    auth -->|成功| keywords
+    keywords --> rakuten
+    rakuten --> history
+    history --> slack
+    slack --> runs
 ```
 
 `/api/monitor/run` はWebセッション認証を適用せず、OIDCトークンを検証します。`SCHEDULER_SERVICE_ACCOUNT` が未設定の場合やトークン検証に失敗した場合は監視処理を実行せずHTTP 401を返します。
