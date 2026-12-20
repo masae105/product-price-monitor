@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>楽天商品検索ツール</title>
     <style>
         * {
@@ -427,6 +428,52 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        .table-scroll {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        @media (max-width: 640px) {
+            .card {
+                padding: 16px;
+            }
+
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .search-card textarea,
+            .sort-form select {
+                width: 100%;
+                min-height: 44px;
+            }
+
+            .search-button {
+                width: 100%;
+                min-height: 44px;
+                margin-left: 0;
+            }
+
+            .table-scroll table {
+                min-width: 600px;
+            }
+
+            .history-actions {
+                white-space: normal;
+            }
+
+            .history-actions form {
+                display: inline-flex;
+                flex-wrap: wrap;
+                margin: 3px;
+            }
+
+            .history-research-button,
+            .history-delete-button {
+                min-height: 44px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -515,7 +562,8 @@
                     <option value="price_desc" {% if sort == "price_desc" %}selected{% endif %}>価格が高い順</option>
                 </select>
             </form>
-            <table class="results-table">
+            <div class="table-scroll">
+                <table class="results-table">
                 <thead>
                     <tr>
                         <th>検索キーワード</th>
@@ -540,7 +588,8 @@
                     </tr>
                 {% endfor %}
                 </tbody>
-            </table>
+                </table>
+            </div>
             <p>ページ {{ current_page }} / {{ total_pages }}</p>
             {% if current_page > 1 %}
                 <a href="/?page={{ current_page - 1 }}&amp;sort={{ sort }}">前へ</a>
@@ -556,7 +605,8 @@
     <section class="card history-card">
         <h2>検索履歴</h2>
         {% if history %}
-            <table>
+            <div class="table-scroll">
+                <table>
                 <thead>
                     <tr>
                         <th>検索キーワード</th>
@@ -584,7 +634,8 @@
                     </tr>
                 {% endfor %}
                 </tbody>
-            </table>
+                </table>
+            </div>
             <a class="history-clear-link" href="/history/clear/confirm">履歴をすべて削除</a>
         {% else %}
             <p>検索履歴はありません。</p>

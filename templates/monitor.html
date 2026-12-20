@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>監視キーワード管理</title>
     <style>
         * {
@@ -270,6 +271,7 @@
 
         .monitor-history {
             overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
         }
 
         .monitor-history table {
@@ -416,6 +418,55 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        .table-scroll {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        @media (max-width: 640px) {
+            .monitor-form {
+                flex-wrap: wrap;
+            }
+
+            .monitor-form-field,
+            .monitor-form input,
+            .monitor-form button,
+            .monitor-run-button,
+            .notification-settings-form > button {
+                width: 100%;
+            }
+
+            .monitor-form input,
+            .monitor-form button,
+            .monitor-run-button,
+            .notification-settings-form > button {
+                min-height: 44px;
+            }
+
+            .notification-settings-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .table-scroll table {
+                min-width: 600px;
+            }
+
+            .monitor-history .table-scroll table {
+                min-width: 900px;
+            }
+
+            .monitor-toggle-form,
+            .monitor-delete-form {
+                display: inline-flex;
+                margin: 3px;
+            }
+
+            .monitor-toggle-button,
+            .monitor-delete-button {
+                min-height: 44px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -448,7 +499,8 @@
         </form>
 
         {% if monitor_keywords %}
-            <table>
+            <div class="table-scroll">
+                <table>
                 <thead>
                     <tr>
                         <th>キーワード</th>
@@ -480,7 +532,8 @@
                     </tr>
                 {% endfor %}
                 </tbody>
-            </table>
+                </table>
+            </div>
         {% else %}
             <p>監視キーワードはありません。</p>
         {% endif %}
@@ -551,7 +604,8 @@
         <section class="monitor-history">
             <h2>監視実行履歴</h2>
             {% if monitor_runs %}
-                <table>
+                <div class="table-scroll">
+                    <table>
                     <thead>
                         <tr>
                             <th>実行日時</th>
@@ -597,7 +651,8 @@
                         </tr>
                     {% endfor %}
                     </tbody>
-                </table>
+                    </table>
+                </div>
             {% else %}
                 <p>監視実行履歴はありません。</p>
             {% endif %}

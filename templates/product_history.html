@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>価格履歴</title>
     <style>
         * {
@@ -270,6 +271,11 @@
             margin-top: 16px;
         }
 
+        .table-scroll {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
         @media (max-width: 600px) {
             body {
                 padding: 24px 12px 36px;
@@ -305,6 +311,16 @@
             td {
                 padding: 9px 8px;
                 font-size: 14px;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .table-scroll table {
+                min-width: 680px;
+            }
+
+            .period-button {
+                min-height: 44px;
             }
         }
     </style>
@@ -527,7 +543,8 @@
         {% endif %}
 
         {% if history %}
-            <table class="history-table">
+            <div class="table-scroll">
+                <table class="history-table">
                 <thead>
                     <tr>
                         <th>商品名</th>
@@ -556,7 +573,8 @@
                     </tr>
                 {% endfor %}
                 </tbody>
-            </table>
+                </table>
+            </div>
         {% elif not detail %}
             <p>価格履歴はありません</p>
         {% endif %}
