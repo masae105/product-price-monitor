@@ -23,6 +23,7 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 - Slack通知（Block Kit対応。フォールバック用テキストも保持し、新商品・値下げ商品を各最大10件までに制限して通知）
 - 商品価格履歴の保存・商品別価格推移グラフ（Chart.js）
 - ログイン認証（Werkzeugパスワードハッシュ + Flaskセッション）
+- Flask-WTFによるCSRF保護（OIDC認証済み監視APIを除く）
 - トップページの監視ダッシュボード・監視実行履歴の表示
 - Cloud Run、Cloud SQL（PostgreSQL）、Cloud Schedulerによる定期監視
 - OIDC認証による監視APIの保護
@@ -95,7 +96,7 @@ FlaskとPostgreSQLを使用した商品検索・価格監視Webアプリです�
 ## 技術構成
 
 - Python 3.13
-- Flask / Gunicorn
+- Flask / Flask-WTF / Gunicorn
 - PostgreSQL / psycopg (`psycopg[binary]`)
 - pandas / openpyxl / requests / python-dotenv / google-auth
 - Slack Webhook / 楽天市場API

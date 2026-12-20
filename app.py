@@ -14,6 +14,7 @@ from flask import (
     session,
     url_for,
 )
+from flask_wtf.csrf import CSRFProtect
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from werkzeug.security import check_password_hash
@@ -27,6 +28,7 @@ secret_key = os.getenv("SECRET_KEY")
 if not secret_key:
     raise RuntimeError("SECRET_KEY environment variable is required")
 app.config["SECRET_KEY"] = secret_key
+csrf = CSRFProtect(app)
 
 SCHEDULER_SERVICE_ACCOUNT = (
     os.getenv("SCHEDULER_SERVICE_ACCOUNT", "")
@@ -472,6 +474,7 @@ def run_monitor_now():
 
 
 @app.route("/api/monitor/run", methods=["POST"])
+@csrf.exempt
 def run_monitor_api():
     if not verify_scheduler_token():
         return jsonify(status="unauthorized"), 401

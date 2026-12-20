@@ -424,6 +424,7 @@
         <a href="{{ url_for('monitor') }}">監視キーワード</a>
         <a href="{{ url_for('product_history') }}">価格履歴</a>
         <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit">ログアウト</button>
         </form>
     </nav>
@@ -432,6 +433,7 @@
         <h1>監視キーワード管理</h1>
 
         <form class="monitor-form" method="post" action="/monitor">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="monitor-form-field">
                 <label for="monitor-keyword">監視キーワード</label>
                 <input id="monitor-keyword" name="keyword" type="text" placeholder="例：モバイルバッテリー" required>
@@ -440,6 +442,7 @@
         </form>
 
         <form class="monitor-run-form" method="post" action="/monitor/run">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <p class="monitor-run-description">ONになっているキーワードを検索します</p>
             <button class="monitor-run-button" type="submit">今すぐ実行</button>
         </form>
@@ -462,6 +465,7 @@
                         <td>{{ record[3].strftime("%Y-%m-%d %H:%M") }}</td>
                         <td>
                             <form class="monitor-toggle-form" method="post" action="/monitor/toggle/{{ record[0] }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 {% if record[2] %}
                                     <button class="monitor-toggle-button" type="submit">OFFにする</button>
                                 {% else %}
@@ -469,6 +473,7 @@
                                 {% endif %}
                             </form>
                             <form class="monitor-delete-form" method="post" action="/monitor/delete/{{ record[0] }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="monitor-delete-button" type="submit">削除</button>
                             </form>
                         </td>
@@ -483,6 +488,7 @@
         <section>
             <h2>通知設定（全監視キーワード共通）</h2>
             <form class="notification-settings-form" method="post" action="{{ url_for('update_monitor_settings') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="notification-settings-grid">
                     <div class="notification-setting-card">
                         <label>

@@ -436,6 +436,7 @@
         <a href="{{ url_for('monitor') }}">監視キーワード</a>
         <a href="{{ url_for('product_history') }}">価格履歴</a>
         <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit">ログアウト</button>
         </form>
     </nav>
@@ -493,6 +494,7 @@
     <section class="card search-card">
         <h2>商品検索</h2>
         <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="keyword">検索キーワード</label>
             <textarea id="keyword" name="keyword" rows="3">{{ keyword }}</textarea>
             <p class="search-help">複数キーワードは改行して入力できます</p>
@@ -571,9 +573,11 @@
                         <td>{{ record[3].strftime("%Y-%m-%d %H:%M") }}</td>
                         <td class="history-actions">
                             <form method="post" action="/history/research/{{ record[0] }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="history-research-button" type="submit">再検索</button>
                             </form>
                             <form method="post" action="/history/delete/{{ record[0] }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="history-delete-button" type="submit">削除</button>
                             </form>
                         </td>

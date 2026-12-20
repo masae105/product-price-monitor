@@ -10,6 +10,7 @@ import app as app_module
 class HealthCheckTest(unittest.TestCase):
     def setUp(self):
         app_module.app.config["TESTING"] = True
+        app_module.app.config["WTF_CSRF_ENABLED"] = False
         self.client = app_module.app.test_client()
 
     def test_returns_ok_when_database_connection_succeeds(self):
@@ -46,6 +47,7 @@ class HealthCheckTest(unittest.TestCase):
 class SchedulerRunApiTest(unittest.TestCase):
     def setUp(self):
         app_module.app.config["TESTING"] = True
+        app_module.app.config["WTF_CSRF_ENABLED"] = False
         self.client = app_module.app.test_client()
 
     def test_missing_token_returns_401(self):
@@ -131,6 +133,7 @@ class SchedulerRunApiTest(unittest.TestCase):
 class MonitorSettingsValidationTest(unittest.TestCase):
     def setUp(self):
         app_module.app.config["TESTING"] = True
+        app_module.app.config["WTF_CSRF_ENABLED"] = False
         self.client = app_module.app.test_client()
         with self.client.session_transaction() as session:
             session["user_id"] = 1
@@ -187,6 +190,36 @@ class DatabaseConnectionConfigurationTest(unittest.TestCase):
             app_module.get_db_connection()
 
         self.assertEqual(mock_connect.call_args.kwargs["host"], "db-host")
+
+
+class CsrfProtectionTest(unittest.TestCase):
+    def setUp(self):
+        app_module.app.config["TESTING"] = True
+        app_module.app.config["WTF_CSRF_ENABLED"] = True
+        self.client = app_module.app.test_client()
+
+    def test_normal_post_without_csrf_token_returns_400(self):
+        response = self.client.post("/login", data={
+            "username": "user",
+            "password": "password",
+        })
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_scheduler_api_is_exempt_from_csrf_protection(self):
+        with patch.object(
+            app_module,
+            "verify_scheduler_token",
+            return_value=True,
+        ), patch.object(
+            app_module,
+            "run_monitored_search",
+            return_value=True,
+        ):
+            response = self.client.post("/api/monitor/run")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "success"})
 
 
 if __name__ == "__main__":
