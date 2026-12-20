@@ -1,6 +1,8 @@
-import pandas as pd
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+import pandas as pd
 
 from rakuten import search_rakuten
 from excel import save_excel
@@ -12,6 +14,8 @@ from product_history import (
 )
 from slack import (send_slack, create_notification_message)
 
+logger = logging.getLogger(__name__)
+
 
 def _search_and_prepare(keyword, include_keyword=False):
     df = search_rakuten(keyword)
@@ -21,7 +25,11 @@ def _search_and_prepare(keyword, include_keyword=False):
 
     df = filter_products(df, keyword)
 
-    print(f"フィルター後件数：{len(df)}件", flush=True)
+    logger.info("フィルター後件数：%s件", len(df))
+    if df.empty:
+        return df, len(df)
+
+    df = df.copy()
 
     df["価格"] = (
         df["価格"].astype(str)
@@ -29,8 +37,8 @@ def _search_and_prepare(keyword, include_keyword=False):
     )
 
     df["価格"] = pd.to_numeric(df["価格"], errors="coerce")
-    df = df.sort_values("価格").reset_index(drop=True)
     df = df.dropna(subset=["価格"])
+    df = df.sort_values("価格").reset_index(drop=True)
     df["価格"] = df["価格"].astype(int)
 
     if include_keyword:
@@ -51,7 +59,7 @@ def _check_price_history(df, keyword):
 
             if previous_price is None:
                 new_items.append(row)
-            elif current_price < previous_price:
+            elif previous_price > 0 and current_price < previous_price:
                 price_down_items.append({
                     "商品名": row["商品名"],
                     "商品URL": row["商品URL"],
@@ -104,8 +112,9 @@ def run_search_keywords(
     keywords,
     notification_settings=None,
     monitor_result=None,
+    export_excel=True,
 ):
-    start_time = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%d %H:%M:%S")
+    start_time = datetime.now(ZoneInfo("Asia/Tokyo"))
 
     results = []
     total_count = 0
@@ -125,21 +134,30 @@ def run_search_keywords(
 
     if not results:
         if notification_settings is not None:
-            print("取得件数: 0", flush=True)
-            print("新商品: 0", flush=True)
-            print("値下げ: 0", flush=True)
-            print("Slack通知: なし", flush=True)
+            logger.info("取得件数: 0")
+            logger.info("新商品: 0")
+            logger.info("値下げ: 0")
+            logger.info("Slack通知: なし")
         if monitor_result is not None:
             monitor_result["new_count"] = 0
             monitor_result["price_down_count"] = 0
             monitor_result["slack_status"] = "なし"
+        logger.info(
+            "処理時間: %.2f秒",
+            (datetime.now(ZoneInfo("Asia/Tokyo")) - start_time).total_seconds(),
+        )
         return pd.DataFrame()
 
-    df = pd.concat(results, ignore_index=True)
+    df = (
+        pd.concat(results, ignore_index=True)
+        .drop_duplicates(subset=["ASIN"], keep="first")
+        .reset_index(drop=True)
+    )
 
     new_df, price_down_items = _check_price_history(df, "、".join(keywords))
 
-    save_excel(df)
+    if export_excel:
+        save_excel(df)
 
     if notification_settings is not None:
         if notification_settings.get("notify_new_items") is False:
@@ -158,7 +176,10 @@ def run_search_keywords(
                 )
                 and (
                     min_percent <= 0
-                    or item["値下げ額"] / item["前回価格"] * 100 >= min_percent
+                    or (
+                        item["前回価格"] > 0
+                        and item["値下げ額"] / item["前回価格"] * 100 >= min_percent
+                    )
                 )
             ]
 
@@ -167,9 +188,9 @@ def run_search_keywords(
         monitor_result["price_down_count"] = len(price_down_items)
 
     if notification_settings is not None:
-        print(f"取得件数: {total_count}", flush=True)
-        print(f"新商品: {len(new_df)}", flush=True)
-        print(f"値下げ: {len(price_down_items)}", flush=True)
+        logger.info("取得件数: %s", total_count)
+        logger.info("新商品: %s", len(new_df))
+        logger.info("値下げ: %s", len(price_down_items))
 
     should_notify = bool(not new_df.empty or price_down_items)
     if notification_settings is not None:
@@ -192,13 +213,13 @@ def run_search_keywords(
             slack_status = "送信"
         else:
             slack_status = "失敗"
-        print(
-            f"Slack通知: {slack_status}",
-            flush=True,
-        )
+        logger.info("Slack通知: %s", slack_status)
         if monitor_result is not None:
             monitor_result["slack_status"] = slack_status
 
-    end_time = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%d %H:%M:%S")
+    logger.info(
+        "処理時間: %.2f秒",
+        (datetime.now(ZoneInfo("Asia/Tokyo")) - start_time).total_seconds(),
+    )
 
     return df
