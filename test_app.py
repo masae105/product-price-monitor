@@ -1,10 +1,46 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 
 import app as app_module
+
+
+class HealthCheckTest(unittest.TestCase):
+    def setUp(self):
+        app_module.app.config["TESTING"] = True
+        self.client = app_module.app.test_client()
+
+    def test_returns_ok_when_database_connection_succeeds(self):
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        cursor = MagicMock()
+        connection.cursor.return_value.__enter__.return_value = cursor
+
+        with patch.object(
+            app_module,
+            "get_db_connection",
+            return_value=connection,
+        ):
+            response = self.client.get("/healthz")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "ok"})
+        cursor.execute.assert_called_once_with("SELECT 1")
+
+    def test_returns_error_without_details_when_database_connection_fails(self):
+        with patch.object(
+            app_module,
+            "get_db_connection",
+            side_effect=RuntimeError("private database detail"),
+        ), patch.object(app_module.app.logger, "exception") as mock_log:
+            response = self.client.get("/healthz")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.get_json(), {"status": "error"})
+        self.assertNotIn("private database detail", response.get_data(as_text=True))
+        mock_log.assert_called_once()
 
 
 class SchedulerRunApiTest(unittest.TestCase):

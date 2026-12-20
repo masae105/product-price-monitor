@@ -69,6 +69,18 @@ def get_db_connection():
     )
 
 
+@app.route("/healthz", methods=["GET"])
+def healthz():
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        return jsonify(status="ok"), 200
+    except Exception:
+        app.logger.exception("ヘルスチェック失敗")
+        return jsonify(status="error"), 500
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     message = None
@@ -106,7 +118,7 @@ def logout():
 
 @app.before_request
 def require_login():
-    if request.endpoint in {"login", "static", "run_monitor_api"}:
+    if request.endpoint in {"login", "static", "run_monitor_api", "healthz"}:
         return
 
     if "user_id" not in session:
