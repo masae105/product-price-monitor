@@ -1,8 +1,6 @@
 import os
 import math
 
-import requests
-
 import psycopg
 
 from google.auth.transport import requests as google_requests
@@ -35,10 +33,14 @@ if not secret_key:
 app.config["SECRET_KEY"] = secret_key
 
 SCHEDULER_SERVICE_ACCOUNT = (
-    "cloud-scheduler-runner@project-3df45723-f4b0-4dfb-9ca.iam.gserviceaccount.com"
+    os.getenv("SCHEDULER_SERVICE_ACCOUNT", "")
 )
+CLOUD_SQL_CONNECTION_NAME = os.getenv("CLOUD_SQL_CONNECTION_NAME", "")
 
 def verify_scheduler_token():
+    if not SCHEDULER_SERVICE_ACCOUNT:
+        return False
+
     auth_header = request.headers.get("Authorization", "")
 
     if not auth_header.startswith("Bearer "):
@@ -59,15 +61,15 @@ def verify_scheduler_token():
 def get_db_connection():
     db_host = os.getenv("DB_HOST")
 
-    if os.getenv("K_SERVICE"):
-        db_host = "/cloudsql/project-3df45723-f4b0-4dfb-9ca:asia-northeast1:amazon-search-db"
+    if os.getenv("K_SERVICE") and CLOUD_SQL_CONNECTION_NAME:
+        db_host = f"/cloudsql/{CLOUD_SQL_CONNECTION_NAME}"
 
     return psycopg.connect(
         dbname=os.getenv("DB_NAME"),
         user=os.getenv("DB_USER"),
         password=os.getenv("DB_PASSWORD"),
         host=db_host,
-        port=os.getenv("DB_PORT")
+        port=os.getenv("DB_PORT"),
     )
 
 
@@ -81,8 +83,7 @@ def login():
         user = None
 
         if username and password:
-            conn = get_db_connection()
-            try:
+            with get_db_connection() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         "SELECT id, password_hash FROM users "
@@ -90,8 +91,6 @@ def login():
                         (username,),
                     )
                     user = cur.fetchone()
-            finally:
-                conn.close()
 
         if user and check_password_hash(user[1], password):
             session.clear()
@@ -119,18 +118,14 @@ def require_login():
 
 
 def get_notification_settings():
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT notify_new_items, notify_price_drops, notify_no_change, "
-        "min_price_drop_amount, min_price_drop_percent "
-        "FROM notification_settings WHERE id = 1"
-    )
-
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT notify_new_items, notify_price_drops, notify_no_change, "
+                "min_price_drop_amount, min_price_drop_percent "
+                "FROM notification_settings WHERE id = 1"
+            )
+            row = cur.fetchone()
 
     return {
         "notify_new_items": row[0] if row else None,
@@ -148,126 +143,98 @@ def update_notification_settings(
     min_price_drop_amount,
     min_price_drop_percent,
 ):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "UPDATE notification_settings "
-        "SET notify_new_items = %s, "
-        "notify_price_drops = %s, "
-        "notify_no_change = %s, "
-        "min_price_drop_amount = %s, "
-        "min_price_drop_percent = %s "
-        "WHERE id = 1",
-        (
-            notify_new_items,
-            notify_price_drops,
-            notify_no_change,
-            min_price_drop_amount,
-            min_price_drop_percent,
-        ),
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE notification_settings "
+                "SET notify_new_items = %s, "
+                "notify_price_drops = %s, "
+                "notify_no_change = %s, "
+                "min_price_drop_amount = %s, "
+                "min_price_drop_percent = %s "
+                "WHERE id = 1",
+                (
+                    notify_new_items,
+                    notify_price_drops,
+                    notify_no_change,
+                    min_price_drop_amount,
+                    min_price_drop_percent,
+                ),
+            )
+        conn.commit()
 
 
 def save_search_history(keyword, result_count):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
     searched_at = datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
-    cur.execute(
-        """
-        INSERT INTO search_history (keyword, result_count, searched_at)
-        VALUES (%s, %s, %s)
-        """,
-        (keyword, result_count, searched_at)
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO search_history (keyword, result_count, searched_at)
+                VALUES (%s, %s, %s)
+                """,
+                (keyword, result_count, searched_at),
+            )
+        conn.commit()
 
 
 def add_monitor_keyword(keyword):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "INSERT INTO monitor_keywords (keyword) VALUES (%s)",
-        (keyword,)
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO monitor_keywords (keyword) VALUES (%s)",
+                (keyword,),
+            )
+        conn.commit()
 
 
 def get_monitor_keywords():
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT id, keyword, is_active, created_at "
-        "FROM monitor_keywords ORDER BY id ASC"
-    )
-
-    keywords = cur.fetchall()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, keyword, is_active, created_at "
+                "FROM monitor_keywords ORDER BY id ASC"
+            )
+            keywords = cur.fetchall()
     return keywords
 
 
 def get_monitor_runs(limit=20):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT id, started_at, keywords, total_count, new_count, "
-        "price_down_count, slack_status, status, error_message, completed_at "
-        "FROM monitor_runs ORDER BY id DESC LIMIT %s",
-        (limit,)
-    )
-
-    monitor_runs = cur.fetchall()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, started_at, keywords, total_count, new_count, "
+                "price_down_count, slack_status, status, error_message, completed_at "
+                "FROM monitor_runs ORDER BY id DESC LIMIT %s",
+                (limit,),
+            )
+            monitor_runs = cur.fetchall()
     return monitor_runs
 
 
 def get_active_monitor_keywords():
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT keyword FROM monitor_keywords "
-        "WHERE is_active = TRUE ORDER BY id ASC"
-    )
-
-    rows = cur.fetchall()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT keyword FROM monitor_keywords "
+                "WHERE is_active = TRUE ORDER BY id ASC"
+            )
+            rows = cur.fetchall()
     keywords = [row[0] for row in rows]
-    cur.close()
-    conn.close()
     return keywords
 
 
 def insert_monitor_run(started_at, keywords):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "INSERT INTO monitor_runs ("
-        "started_at, keywords, slack_status, status) "
-        "VALUES (%s, %s, %s, %s) RETURNING id",
-        (started_at, keywords, "なし", "running"),
-    )
-
-    monitor_run_id = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO monitor_runs ("
+                "started_at, keywords, slack_status, status) "
+                "VALUES (%s, %s, %s, %s) RETURNING id",
+                (started_at, keywords, "なし", "running"),
+            )
+            monitor_run_id = cur.fetchone()[0]
+        conn.commit()
     return monitor_run_id
 
 
@@ -281,38 +248,34 @@ def update_monitor_run(
     error_message,
     completed_at,
 ):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "UPDATE monitor_runs SET "
-        "total_count = %s, "
-        "new_count = %s, "
-        "price_down_count = %s, "
-        "slack_status = %s, "
-        "status = %s, "
-        "error_message = %s, "
-        "completed_at = %s "
-        "WHERE id = %s",
-        (
-            total_count,
-            new_count,
-            price_down_count,
-            slack_status,
-            status,
-            error_message,
-            completed_at,
-            monitor_run_id,
-        ),
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE monitor_runs SET "
+                "total_count = %s, "
+                "new_count = %s, "
+                "price_down_count = %s, "
+                "slack_status = %s, "
+                "status = %s, "
+                "error_message = %s, "
+                "completed_at = %s "
+                "WHERE id = %s",
+                (
+                    total_count,
+                    new_count,
+                    price_down_count,
+                    slack_status,
+                    status,
+                    error_message,
+                    completed_at,
+                    monitor_run_id,
+                ),
+            )
+        conn.commit()
 
 
 def run_monitored_search():
-    print("監視開始", flush=True)
+    app.logger.info("監視開始")
     started_at = datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
     monitor_run_id = None
     total_count = 0
@@ -330,9 +293,9 @@ def run_monitored_search():
 
     try:
         keywords = get_active_monitor_keywords()
-        print(
-            f"キーワード: {', '.join(keywords) if keywords else 'なし'}",
-            flush=True,
+        app.logger.info(
+            "キーワード: %s",
+            ", ".join(keywords) if keywords else "なし",
         )
 
         if not keywords:
@@ -360,7 +323,6 @@ def run_monitored_search():
     except Exception as exc:
         status = "failure"
         error_message = str(exc)
-        print(f"監視エラー: {exc}", flush=True)
         app.logger.exception("監視エラー")
         raise
     finally:
@@ -381,81 +343,61 @@ def run_monitored_search():
                 )
             except Exception:
                 app.logger.exception("監視実行履歴の更新に失敗しました")
-        print("監視完了", flush=True)
+        app.logger.info("監視完了")
 
 
 def toggle_monitor_keyword(keyword_id):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "UPDATE monitor_keywords SET is_active = NOT is_active WHERE id = %s",
-        (keyword_id,)
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE monitor_keywords SET is_active = NOT is_active WHERE id = %s",
+                (keyword_id,),
+            )
+        conn.commit()
 
 
 def delete_monitor_keyword(keyword_id):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "DELETE FROM monitor_keywords WHERE id = %s",
-        (keyword_id,)
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM monitor_keywords WHERE id = %s",
+                (keyword_id,),
+            )
+        conn.commit()
 
 
 def get_search_history():
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT id, keyword, result_count, searched_at "
-        "FROM search_history ORDER BY id DESC"
-    )
-
-    history = cur.fetchall()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, keyword, result_count, searched_at "
+                "FROM search_history ORDER BY id DESC"
+            )
+            history = cur.fetchall()
     return history
 
 
 def get_product_history():
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT product_name, keyword, price, product_url, checked_at, item_code "
-        "FROM product_history ORDER BY checked_at DESC"
-    )
-
-    history = cur.fetchall()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT product_name, keyword, price, product_url, checked_at, item_code "
+                "FROM product_history ORDER BY checked_at DESC"
+            )
+            history = cur.fetchall()
     return history
 
 
 def get_product_history_by_item_code(item_code):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT product_name, keyword, price, product_url, checked_at, item_code "
-        "FROM product_history "
-        "WHERE item_code = %s ORDER BY checked_at ASC",
-        (item_code,)
-    )
-
-    history = cur.fetchall()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT product_name, keyword, price, product_url, checked_at, item_code "
+                "FROM product_history "
+                "WHERE item_code = %s ORDER BY checked_at ASC",
+                (item_code,),
+            )
+            history = cur.fetchall()
     return history
 
 
@@ -475,44 +417,32 @@ def convert_product_history_to_jst(history):
 
 
 def get_search_history_keyword(history_id):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT keyword FROM search_history WHERE id = %s",
-        (history_id,)
-    )
-
-    record = cur.fetchone()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT keyword FROM search_history WHERE id = %s",
+                (history_id,),
+            )
+            record = cur.fetchone()
     keyword = record[0] if record else None
-    cur.close()
-    conn.close()
     return keyword
 
 
 def delete_search_history(history_id):
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        "DELETE FROM search_history WHERE id = %s",
-        (history_id,)
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM search_history WHERE id = %s",
+                (history_id,),
+            )
+        conn.commit()
 
 
 def clear_search_history():
-    conn = get_db_connection()
-    cur = conn.cursor()
-
-    cur.execute("DELETE FROM search_history")
-
-    conn.commit()
-    cur.close()
-    conn.close()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM search_history")
+        conn.commit()
 
 
 @app.route("/monitor/toggle/<int:keyword_id>", methods=["POST"])
@@ -546,58 +476,6 @@ def run_monitor_api():
     return jsonify(status="success")
 
 
-@app.route("/api/check-ip")
-def check_ip():
-    response = requests.get("https://api.ipify.org", timeout=10)
-    return jsonify(ip=response.text)
-
-
-@app.route("/api/rakuten-test", methods=["GET"])
-def rakuten_test():
-    application_id = os.getenv("RAKUTEN_APPLICATION_ID")
-    access_key = os.getenv("RAKUTEN_ACCESS_KEY")
-
-    if not application_id or not access_key:
-        return jsonify(error="楽天APIの認証情報が設定されていません"), 500
-
-    endpoint = "https://openapi.rakuten.co.jp/ichibams/api/IchibaItem/Search/20260701"
-    params = {
-        "applicationId": application_id,
-        "keyword": "USBハブ",
-        "format": "json",
-        "formatVersion": 2,
-        "hits": 3,
-    }
-    headers = {"accessKey": access_key}
-
-    try:
-        response = requests.get(
-            endpoint,
-            params=params,
-            headers=headers,
-            timeout=10,
-        )
-        response.raise_for_status()
-    except requests.HTTPError as error:
-        status_code = error.response.status_code if error.response else 502
-        return jsonify(error="楽天APIエラー", status_code=status_code), status_code
-    except requests.RequestException:
-        return jsonify(error="楽天APIへの接続に失敗しました"), 502
-
-    items = response.json().get("Items", [])[:3]
-    return jsonify(
-        status_code=response.status_code,
-        items=[
-            {
-                "itemName": item.get("itemName"),
-                "itemPrice": item.get("itemPrice"),
-                "itemUrl": item.get("itemUrl"),
-            }
-            for item in items
-        ],
-    )
-
-
 @app.route("/monitor", methods=["GET", "POST"])
 def monitor():
     if request.method == "POST":
@@ -622,12 +500,23 @@ def update_monitor_settings():
     notify_new_items = request.form.get("notify_new_items") == "on"
     notify_price_drops = request.form.get("notify_price_drops") == "on"
     notify_no_change = request.form.get("notify_no_change") == "on"
-    min_price_drop_amount = int(
-        request.form.get("min_price_drop_amount") or 0
-    )
-    min_price_drop_percent = float(
-        request.form.get("min_price_drop_percent") or 0
-    )
+    try:
+        min_price_drop_amount = max(
+            0,
+            int(request.form.get("min_price_drop_amount") or 0),
+        )
+    except ValueError:
+        min_price_drop_amount = 0
+
+    try:
+        min_price_drop_percent = float(
+            request.form.get("min_price_drop_percent") or 0
+        )
+        if not math.isfinite(min_price_drop_percent):
+            min_price_drop_percent = 0
+        min_price_drop_percent = max(0, min_price_drop_percent)
+    except ValueError:
+        min_price_drop_percent = 0
 
     update_notification_settings(
         notify_new_items,
@@ -742,8 +631,8 @@ def index():
             search_results = run_search_keywords(keywords)
             stored_results = search_results.to_dict(orient="records")
             save_search_history(", ".join(keywords), len(stored_results))
-        except Exception as e:
-            print("検索エラー:", e)
+        except Exception:
+            app.logger.exception("検索エラー")
             stored_error = "検索中にエラーが発生しました"
 
     display_results = [dict(product) for product in stored_results]
